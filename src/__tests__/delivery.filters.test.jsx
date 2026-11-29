@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildDeliveryAdminQueryPlan,
+  deliveryMatchesSelectedDate,
   buildRegularizeDeliveryPayload,
   deliveryArrangementName,
   isDeliveryAllowedProductionStatus,
@@ -8,10 +10,50 @@ import {
   deliveryMatchesOperationalView,
   deliveryOrderCodeLabel,
   isStorePickupDelivery,
+  noveltyCourierName,
   resolveDetailArrangementName,
 } from "../domain/delivery/DeliveryPage.jsx";
 
 describe("filtros de domicilios", () => {
+  const estefania = {
+    numeroPedido: 101074,
+    destinatario: "Estefanía Portela",
+    cliente: "María Gómez",
+    telefonoDestino: "300 123 4567",
+    direccion: "Calle 80 # 12-34",
+    barrio: "Chapinero",
+    domiciliario: "José Pérez",
+    estadoEntregaCodigo: "ENTREGADO",
+    fechaEntregaProgramada: "2026-11-20T10:00:00-05:00",
+  };
+
+  it.each(["Estefanía Portela", "estefania portela", "PORTELA", "María", "3001234567", "Calle 80", "Chapinero", "José"])("busca %s en todas las fechas y estados", search => {
+    const plan = buildDeliveryAdminQueryPlan({ fechaFiltro: "2026-11-29", statusFilter: "pendiente", deliverySearch: search });
+    expect(plan.q).toBe(search);
+    expect(plan.fecha).toBeNull();
+    expect(plan.primaryFilter).toBe("todos");
+    expect(plan.filtersToFetch).toEqual(["todos"]);
+    expect(plan.useFallbackFilters).toBe(false);
+    expect(deliveryMatchesSearch(estefania, search)).toBe(true);
+    expect(deliveryMatchesSelectedDate(estefania, "2026-11-29", search)).toBe(true);
+  });
+
+  it("restaura los filtros al limpiar el buscador", () => {
+    const plan = buildDeliveryAdminQueryPlan({ fechaFiltro: "2026-11-29", statusFilter: "pendiente", deliverySearch: "   " });
+    expect(plan.q).toBe("");
+    expect(plan.fecha).toBe("2026-11-29");
+    expect(plan.primaryFilter).toBe("pendientes");
+    expect(deliveryMatchesSelectedDate(estefania, "2026-11-29", "")).toBe(false);
+    expect(deliveryMatchesSearch(estefania, "Otro destinatario")).toBe(false);
+  });
+  it("muestra el nombre del domiciliario de la novedad usando su ID historico", () => {
+    const couriers = [{ idDomiciliario: 66, nombre: "Ana Perez" }, { idDomiciliario: 67, nombre: "Luis Gomez", activo: false }];
+    expect(noveltyCourierName({ domiciliarioID: 66 }, couriers)).toBe("Ana Perez");
+    expect(noveltyCourierName({ domiciliario_id: "67" }, couriers)).toBe("Luis Gomez");
+    expect(noveltyCourierName({ domiciliarioID: 66, nombre_domiciliario: "Nombre historico" }, couriers)).toBe("Nombre historico");
+    expect(noveltyCourierName({}, couriers)).toBe("Sin asignar");
+    expect(noveltyCourierName({ domiciliarioID: 99 }, couriers)).toBe("Nombre no disponible");
+  });
   it("organiza las vistas operativas con los estados existentes", () => {
     const delivered = { estadoEntregaCodigo: "ENTREGADO" };
     expect(deliveryMatchesOperationalView({ estadoEntregaCodigo: "ASIGNADO" }, "operativos")).toBe(true);
