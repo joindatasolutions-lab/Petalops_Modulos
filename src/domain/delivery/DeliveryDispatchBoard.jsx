@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "./deliveryDispatchBoard.css";
+import { DeliveryBatchStatusDialog } from "./DeliveryBatchStatusDialog.jsx";
 import { DeliveryActionMenu, DeliveryDialog } from "./DeliveryActionMenu.jsx";
 
-export function DeliveryDispatchBoard({ rows, couriers, contextKey, busy, loading, offline, canAssign, toolbar, onOpen, onMap, onEvidence, onNovelty, onStatus, onAssign, onRefresh }) {
+export function DeliveryDispatchBoard({ rows, couriers, contextKey, busy, loading, offline, canAssign, toolbar, onOpen, onMap, onEvidence, onNovelty, onStatus, onAssign, onChangeStatus, onRefresh }) {
   const [selectedIds, setSelectedIds] = useState([]);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [courierFilter, setCourierFilter] = useState("");
+  rows = rows.filter(row => !courierFilter || String(row.courierId) === courierFilter);
   const [courierId, setCourierId] = useState("");
   const [review, setReview] = useState(false);
   const [results, setResults] = useState([]);
@@ -14,8 +18,9 @@ export function DeliveryDispatchBoard({ rows, couriers, contextKey, busy, loadin
   const previousContext = useRef(contextKey);
   const submitting = useRef(false);
   const selectAll = useRef(null);
-  const eligible = rows.filter(row => row.reassignEligible || row.eligible);
-  const selected = useMemo(() => rows.filter(row => (row.reassignEligible || row.eligible) && selectedIds.includes(String(row.id))), [rows, selectedIds]);
+  const eligible = rows.filter(row => row.reassignEligible || row.eligible || row.statusEligible);
+  const selected = useMemo(() => rows.filter(row => (row.reassignEligible || row.eligible || row.statusEligible) && selectedIds.includes(String(row.id))), [rows, selectedIds]);
+  const canAssignSelection = selected.length > 0 && selected.every(row => row.reassignEligible || row.eligible);
   const reassign = selected.some(row => row.reassignEligible);
   const mixed = reassign && selected.some(row => row.eligible);
   const isCurrentCourier = id => reassign && selected.some(row => String(row.courierId) === String(id));
@@ -32,11 +37,13 @@ export function DeliveryDispatchBoard({ rows, couriers, contextKey, busy, loadin
     setSelectedIds([]);
     setReview(false);
     setAssignmentOpen(false);
+    setStatusOpen(false);
+    setCourierFilter("");
     setError("");
   }, [contextKey]);
   useEffect(() => {
     if (loading) return;
-    const availableIds = new Set(rows.filter(row => row.reassignEligible || row.eligible).map(row => String(row.id)));
+    const availableIds = new Set(rows.filter(row => row.reassignEligible || row.eligible || row.statusEligible).map(row => String(row.id)));
     setSelectedIds(current => {
       const next = current.filter(id => availableIds.has(id));
       return next.length === current.length ? current : next;
@@ -49,7 +56,7 @@ export function DeliveryDispatchBoard({ rows, couriers, contextKey, busy, loadin
 
   const changeSelection = ids => { setSelectedIds(ids); setReview(false); setSelectionNotice(""); setError(""); };
   const confirm = async () => {
-    if (submitting.current || locked || !canAssign || !review || !courier || !selected.length) return;
+    if (submitting.current || locked || !canAssign || !review || !courier || !selected.length || !canAssignSelection) return;
     submitting.current = true;
     setError("");
     try {
@@ -71,12 +78,19 @@ export function DeliveryDispatchBoard({ rows, couriers, contextKey, busy, loadin
     <section className="dispatch-workspace" aria-label="Tablero de despacho">
       <div className="dispatch-table-panel">
         {toolbar}
+        {canAssign && <label className="dispatch-courier-filter">Filtrar por domiciliario
+          <select aria-label="Filtrar pedidos por domiciliario" value={courierFilter} disabled={locked} onChange={event => { setCourierFilter(event.target.value); changeSelection([]); }}>
+            <option value="">Todos los domiciliarios</option>
+            {couriers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>}
         <div className="dispatch-table-heading">
           <div><h2 className="dispatch-visually-hidden">Pedidos para despacho</h2><span>{rows.length} pedidos · {rows.filter(row => row.eligible).length} sin asignar</span></div>
           {canAssign && selected.length > 0 && <div className="dispatch-selection-bar" aria-label="Acciones de selección">
             <strong>{selected.length} seleccionados</strong>
             <button type="button" disabled={locked} onClick={() => changeSelection([])}>Limpiar selección ({selected.length})</button>
-            <button type="button" className="dispatch-primary" disabled={locked} onClick={() => { setReview(false); setAssignmentOpen(true); }}>{actionLabel}</button>
+            <button type="button" className="dispatch-primary" disabled={locked || !canAssignSelection} onClick={() => { setReview(false); setAssignmentOpen(true); }}>{actionLabel}</button>
+            <button type="button" className="dispatch-primary" disabled={locked || !selected.every(row => row.statusEligible)} onClick={() => setStatusOpen(true)}>Cambiar estados</button>
           </div>}
         </div>
         {selectionNotice && <p role="status" className="dispatch-table-note">{selectionNotice}</p>}
@@ -87,8 +101,8 @@ export function DeliveryDispatchBoard({ rows, couriers, contextKey, busy, loadin
               <th>Pedido</th><th>Arreglo</th><th>Hora/Fecha</th><th>Destinatario / Dirección</th><th>Zona/Barrio</th><th>Domiciliario</th><th>Estado</th><th>Acciones</th>
             </tr></thead>
             <tbody>{rows.map(row => (
-              <tr key={row.id} className={`${selectedIds.includes(String(row.id)) && (row.reassignEligible || row.eligible) ? "is-batch-selected" : ""} ${row.late ? "is-late" : ""}`}>
-                {canAssign && <td><input type="checkbox" aria-label={`Seleccionar pedido ${row.code}`} checked={Boolean(row.reassignEligible || row.eligible) && selectedIds.includes(String(row.id))} disabled={locked || !(row.reassignEligible || row.eligible)} onChange={event => changeSelection(event.target.checked ? [...selectedIds, String(row.id)] : selectedIds.filter(id => id !== String(row.id)))} title={row.reassignEligible ? "Seleccionar para reasignar" : row.eligible ? "Seleccionar para asignar" : "Este pedido no permite cambiar de domiciliario"} /></td>}
+              <tr key={row.id} className={`${selectedIds.includes(String(row.id)) && (row.reassignEligible || row.eligible || row.statusEligible) ? "is-batch-selected" : ""} ${row.late ? "is-late" : ""}`}>
+                {canAssign && <td><input type="checkbox" aria-label={`Seleccionar pedido ${row.code}`} checked={Boolean(row.reassignEligible || row.eligible || row.statusEligible) && selectedIds.includes(String(row.id))} disabled={locked || !(row.reassignEligible || row.eligible || row.statusEligible)} onChange={event => changeSelection(event.target.checked ? [...selectedIds, String(row.id)] : selectedIds.filter(id => id !== String(row.id)))} title={row.reassignEligible ? "Seleccionar para reasignar" : row.eligible ? "Seleccionar para asignar" : "Seleccionar para cambiar estado"} /></td>}
                 <td><button type="button" className="dispatch-order-link" onClick={() => onOpen(row.item)}>#{row.code}</button>{row.late && <small className="dispatch-warning">Atrasado</small>}</td>
                 <td>{row.arrangement || "Arreglo sin nombre"}</td>
                 <td className="dispatch-time" title={row.date}><strong>{row.time}</strong><small>{row.deliveryDate || "Sin fecha"}</small></td>
@@ -101,9 +115,12 @@ export function DeliveryDispatchBoard({ rows, couriers, contextKey, busy, loadin
           </table>
           {!rows.length && <p className="dispatch-empty">{loading ? "Cargando pedidos…" : "No hay pedidos para estos filtros. Cambia la fecha o limpia la búsqueda."}</p>}
         </div>
-        <p className="dispatch-table-note">{canAssign ? "Selecciona uno o varios pedidos para asignar o cambiar de domiciliario." : "Consulta el detalle para supervisar cada entrega."}</p>
+        <p className="dispatch-table-note">{canAssign ? "Selecciona uno o varios pedidos para cambiar estados, asignar o reasignar domiciliario." : "Consulta el detalle para supervisar cada entrega."}</p>
       </div>
 
+      {canAssign && statusOpen && <DeliveryBatchStatusDialog rows={selected} busy={busy || loading} offline={offline} onClose={() => setStatusOpen(false)} onSubmit={onChangeStatus} onComplete={outcome => {
+        setResults(outcome); setResultsLabel("actualizados"); setSelectedIds([]); setStatusOpen(false);
+      }} />}
       {canAssign && assignmentOpen && <DeliveryDialog title={actionLabel} locked={busy} onClose={() => { setAssignmentOpen(false); setReview(false); }}>
         <div className="dispatch-batch-panel">
         <h2>{review ? `Revisar ${operationLabel}` : mixed ? "Asignar y reasignar lote" : reassign ? "Reasignar lote" : "Asignar lote"}</h2>

@@ -4,6 +4,7 @@ import { DeliveryDispatchBoard } from "./DeliveryDispatchBoard.jsx";
 import { buildNoveltyResolution, noveltyDeliveryId } from "./deliveryNoveltyResolution.js";
 import { mergeNoveltyOrderDetail } from "./deliveryNoveltyDetail.js";
 import { assignDeliveryBatch } from "./deliveryBatchAssignment.js";
+import { commonBatchStatuses } from "./deliveryBatchStatus.js";
 import { deliveryEvidenceErrorMessage, loadDeliveryEvidence } from "./deliveryEvidence.js";
 
 import { tenantConfig } from "../../config/tenantConfig.js";
@@ -2911,7 +2912,7 @@ export function DeliveryPage({
     setBusy(`resolver-novedad-${entregaId}`);
     try {
       await api.resolverNovedadEntrega(payload);
-      setFeedback(`Novedad resuelta: ${payload.accion === "entregar" ? "entrega confirmada" : payload.accion === "nuevo_intento" ? "nuevo intento creado" : "pedido devuelto a disponibles"}.`);
+      setFeedback(`Novedad resuelta: ${payload.accion === "cerrar" ? "cerrada sin cambiar el estado de entrega" : payload.accion === "entregar" ? "entrega confirmada" : payload.accion === "nuevo_intento" ? "nuevo intento creado" : "pedido devuelto a disponibles"}.`);
       setResolvingNoveltyRow(null);
       await refreshAll();
     } catch (nextError) {
@@ -2954,6 +2955,35 @@ export function DeliveryPage({
   };
 
   const bulkAssignRunning = useRef(false);
+  const onStatusBatch = async (items, form) => {
+    if (!canManageDeliveries || actionKey || bulkAssignRunning.current || isOffline) throw new Error("Espera a que termine la operación actual y comprueba la conexión.");
+    const options = commonBatchStatuses(items.map(item => ({ statusKey: deliveryStatusMeta(item).key })));
+    if (!options.some(option => option.value === form.estado)) throw new Error("Selecciona pedidos con estados compatibles.");
+    if (form.estado === "no-entregado" && !form.motivo.trim()) throw new Error("Registra el motivo de la no entrega.");
+    bulkAssignRunning.current = true;
+    setBusy("estado-lote");
+    try {
+      const filters = [...new Set(items.map(item => DELIVERY_STATUS_BACKEND_FILTER[deliveryStatusMeta(item).key]))];
+      const responses = await Promise.all(filters.map(filtro => api.listarDomiciliosAdmin({ empresaId, sucursalId, filtro })));
+      if (responses.some(data => !Array.isArray(data?.items) && !Array.isArray(data))) throw new Error("No se pudieron verificar los pedidos. Actualiza antes de continuar.");
+      const coords = form.estado === "entregado" ? await optionalCoords() : null;
+      const results = await assignDeliveryBatch({
+        items, freshItems: responses.flatMap(normalizeDeliveryItemsPayload).map(item => ({ ...item, idEntrega: item.idEntrega || item.id_entrega })),
+        isUnchanged: deliveryAssignmentUnchanged,
+        isEligible: item => commonBatchStatuses([{ statusKey: deliveryStatusMeta(item).key }]).some(option => option.value === form.estado),
+        successMessage: "Estado actualizado correctamente.",
+        assign: async item => {
+          const payload = { entregaId: item.idEntrega, usuarioCambio, observaciones: form.observaciones.trim() };
+          if (form.estado === "en-ruta") await api.marcarEntregaEnRuta(payload);
+          else if (form.estado === "entregado") await api.marcarEntregaEntregado({ ...payload, latitudEntrega: coords?.lat, longitudEntrega: coords?.lng });
+          else await api.marcarEntregaNoEntregado({ ...payload, motivo: form.motivo.trim() });
+          patchDeliveryItemById(item.idEntrega, deliveryStatusPatchForAction(form.estado));
+        },
+      });
+      try { await loadAdmin(); } catch { setError("El lote terminó, pero no se pudo actualizar la lista. Pulsa Actualizar."); }
+      return results;
+    } finally { bulkAssignRunning.current = false; clearBusy(); }
+  };
   const onAssignBatch = async (items, nextCourierId) => {
     if (!canManageDeliveries || actionKey || bulkAssignRunning.current || isOffline) {
       throw new Error("La asignación no está disponible. Revisa la conexión y espera a que termine la operación actual.");
@@ -4195,6 +4225,8 @@ export function DeliveryPage({
                   neighborhood: item.barrio || item.barrionombre || item.barrioNombre || address.secondary || "Sin barrio",
                   courier: deliveryCourierIdValue(item) ? courierName(item) : "Sin asignar",
                   status: meta.label, tone: meta.tone,
+                  statusKey: meta.key,
+                  statusEligible: Boolean(delivery.idEntrega) && ["asignado", "en-camino", "no-entregado"].includes(meta.key),
                   late: !["entregado", "no-entregado"].includes(meta.key) && isDeliveryTimeLate(item),
                   surprise: isSurpriseDelivery(item),
                   eligible: isBatchEligible(item),
@@ -4212,7 +4244,7 @@ export function DeliveryPage({
               canAssign={canManageDeliveries} busy={Boolean(actionKey)} loading={loading} offline={isOffline}
               onOpen={openDeliveryDetail} onMap={openMaps}
               onEvidence={openEvidenceModal} onNovelty={setNoveltiesModalItem}
-              onStatus={openStatusModal} onAssign={onAssignBatch} onRefresh={refreshAll}
+              onStatus={openStatusModal} onAssign={onAssignBatch} onChangeStatus={onStatusBatch} onRefresh={refreshAll}
             />
           </div>
         ) : null}
@@ -5709,6 +5741,12 @@ export function DeliveryPage({
               <div className="delivery-novelty-resolution-options" role="group" aria-label="Resultado de la novedad">
                 {[
                   {
+                    key: "cerrar",
+                    icon: CheckCircle2,
+                    title: "Cerrar novedad",
+                    copy: "Resuelve la novedad y conserva el estado actual de la entrega.",
+                  },
+                  {
                     key: "entregar",
                     icon: CheckCircle2,
                     title: "Entregar pedido",
@@ -5718,7 +5756,7 @@ export function DeliveryPage({
                     key: "nuevo_intento",
                     icon: Route,
                     title: "Reintentar entrega",
-                    copy: "Crea un nuevo intento y conserva al domiciliario si est? asignado.",
+                    copy: "Crea un nuevo intento y conserva al domiciliario si está asignado.",
                   },
                   {
                     key: "devolver_disponibles",
@@ -5771,7 +5809,7 @@ export function DeliveryPage({
                     placeholder="Documento de quien recibe"
                   />
                 </label>
-                {noveltyResolveForm.accion !== "entregar" && <label>
+                {["nuevo_intento", "devolver_disponibles"].includes(noveltyResolveForm.accion) && <label>
                   <span>Reprogramar para (opcional, hora de Colombia)</span>
                   <input type="datetime-local" value={noveltyResolveForm.reprogramarPara || ""} disabled={Boolean(actionKey)} onChange={event => setNoveltyResolveForm(current => ({ ...current, reprogramarPara: event.target.value }))} />
                 </label>}
@@ -5797,7 +5835,7 @@ export function DeliveryPage({
                   onClick={onSaveResolveNovelty}
                   disabled={actionKey === `resolver-novedad-${noveltyDeliveryId(resolvingNoveltyRow)}`}
                 >
-                  {actionKey === `resolver-novedad-${noveltyDeliveryId(resolvingNoveltyRow)}` ? "Guardando..." : noveltyResolveForm.accion === "entregar" ? "Confirmar entrega y resolver" : noveltyResolveForm.accion === "nuevo_intento" ? "Crear nuevo intento y resolver" : "Devolver a disponibles y resolver"}
+                  {actionKey === `resolver-novedad-${noveltyDeliveryId(resolvingNoveltyRow)}` ? "Guardando..." : noveltyResolveForm.accion === "cerrar" ? "Confirmar cierre de novedad" : noveltyResolveForm.accion === "entregar" ? "Confirmar entrega y resolver" : noveltyResolveForm.accion === "nuevo_intento" ? "Crear nuevo intento y resolver" : "Devolver a disponibles y resolver"}
                 </button>
               </div>
             </article>

@@ -1890,6 +1890,7 @@ export function createApiClient(config) {
 
     async resolverNovedadEntrega({
       entregaId,
+      idNovedad,
       accion = "entregar",
       reprogramarPara,
       usuarioCambio,
@@ -1905,6 +1906,7 @@ export function createApiClient(config) {
     }) {
       const form = new FormData();
       form.append("accion", accion);
+      if (idNovedad != null) form.append("idNovedad", String(idNovedad));
       if (reprogramarPara) form.append("reprogramarPara", reprogramarPara);
       form.append("usuarioCambio", usuarioCambio);
       form.append("observaciones", observaciones || "");
