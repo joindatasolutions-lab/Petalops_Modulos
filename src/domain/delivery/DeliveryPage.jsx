@@ -55,22 +55,19 @@ const DELIVERY_STATUS_BACKEND_FILTER = {
   "no-entregado": "noentregado",
   reprogramado: "reprogramado",
 };
-const DELIVERY_SEARCH_BACKEND_FILTERS = ["pendientes", "asignado", "enruta", "noentregado"];
 const DELIVERY_SEARCH_MAX_LENGTH = 32;
 
 export function buildDeliveryAdminQueryPlan({ filtro = "hoy", statusFilter = "todos", fechaFiltro = "", deliverySearch = "" } = {}) {
   const backendStatusFilter = DELIVERY_STATUS_BACKEND_FILTER[statusFilter] || null;
   const filtroConsulta = backendStatusFilter || filtro;
   const searchTerm = String(deliverySearch || "").trim();
-  const searchByOrderNumber = deliverySearchIsOrderNumber(searchTerm);
+  const searchActive = Boolean(searchTerm);
   return {
-    fecha: searchByOrderNumber ? null : fechaFiltro,
-    q: searchByOrderNumber ? searchTerm : "",
-    primaryFilter: searchByOrderNumber ? "todos" : filtroConsulta,
-    filtersToFetch: searchByOrderNumber
-      ? DELIVERY_SEARCH_BACKEND_FILTERS
-      : [filtroConsulta],
-    useFallbackFilters: searchByOrderNumber,
+    fecha: searchActive ? null : fechaFiltro,
+    q: searchTerm,
+    primaryFilter: searchActive ? "todos" : filtroConsulta,
+    filtersToFetch: [searchActive ? "todos" : filtroConsulta],
+    useFallbackFilters: false,
   };
 }
 
@@ -241,10 +238,6 @@ function isPedidosRole(session) {
   return role.includes("pedido") || role.includes("ventas") || role.includes("comercial");
 }
 
-function isAdminRole(session) {
-  const role = String(session?.rol || "").trim().toLowerCase().replace(/\s+/g, "_");
-  return Boolean(session?.esGlobalJoin) || role === "admin" || role === "empresa_admin" || role === "super_admin";
-}
 
 function todayIso() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: COLOMBIA_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -1506,6 +1499,10 @@ function deliverySearchValues(item) {
     item?.telefonoCliente,
     item?.telefono_cliente,
     item?.celular,
+    item?.emailCliente,
+    item?.email_cliente,
+    item?.email,
+    item?.cliente?.email,
     item?.domiciliario,
     item?.nombreDomiciliario,
     item?.nombre_domiciliario,
@@ -1527,7 +1524,13 @@ function deliverySearchValues(item) {
     item?.estadoPago,
     item?.mensaje,
     item?.observacion,
+    item?.observaciones,
+    item?.observacionGeneral,
+    item?.firmaTarjeta,
     item?.notas,
+    item?.fechaEntregaProgramada,
+    item?.fechaEntrega,
+    item?.horaEntrega,
     item?.producto,
     item?.nombreProducto,
     item?.nombre_producto,
@@ -1638,27 +1641,27 @@ function deliveryDateTimeLabel(item) {
   return [date, time && time !== "-" ? time : ""].filter(Boolean).join(" · ") || "-";
 }
 
-function deliverySearchIsOrderNumber(deliverySearch) {
-  return /^#?\d{1,10}$/.test(String(deliverySearch || "").trim());
-}
-
 function normalizeDeliverySearchInput(value) {
   return String(value || "").replace(/\s+/g, " ").slice(0, DELIVERY_SEARCH_MAX_LENGTH);
 }
 
-function isServiceCapacityError(error) {
-  return Number(error?.status || 0) === 429
-    || String(error?.message || error?.detail || "").toLowerCase().includes("no available instance");
-}
-
-function deliveryMatchesSelectedDate(item, fechaFiltro, deliverySearch) {
-  if (!fechaFiltro || deliverySearchIsOrderNumber(deliverySearch)) return true;
+export function deliveryMatchesSelectedDate(item, fechaFiltro, deliverySearch) {
+  if (!fechaFiltro || String(deliverySearch || "").trim()) return true;
   const date = deliveryDateLabel(item);
   return !date || date === fechaFiltro;
 }
 
 function courierName(item) {
   return item?.domiciliario || item?.nombreDomiciliario || item?.nombre_domiciliario || "Sin asignar";
+}
+
+export function noveltyCourierName(item, couriers = []) {
+  const explicitName = String(item?.domiciliario || item?.nombreDomiciliario || item?.nombre_domiciliario || item?.repartidor || "").trim();
+  if (explicitName) return explicitName;
+  const id = deliveryCourierIdValue(item);
+  if (id == null || id === "") return "Sin asignar";
+  const courier = couriers.find(row => String(courierIdValue(row)) === String(id));
+  return String(courier?.nombre || courier?.nombreDomiciliario || "").trim() || "Nombre no disponible";
 }
 
 function courierType(item) {
@@ -1889,7 +1892,7 @@ export function DeliveryPage({
   const sucursalId = Number(session?.sucursalID || tenantConfig.sucursalId);
   const usuarioCambio = String(session?.email || session?.nombre || "admin");
   const pedidosRole = isPedidosRole(session);
-  const adminRole = isAdminRole(session);
+  const canManageDeliveries = Boolean(canViewDomicilios);
   const canDomiciliarioSelfAssign = false;
   const displayUserName = useMemo(
     () => String(session?.nombre || session?.login || "Usuario").trim() || "Usuario",
@@ -1929,7 +1932,9 @@ export function DeliveryPage({
   const [performanceOrderSearch, setPerformanceOrderSearch] = useState("");
   const [performanceOrdersLoading, setPerformanceOrdersLoading] = useState(false);
   const [deliverySearch, setDeliverySearch] = useState("");
-  const debouncedDeliverySearch = useDebouncedValue(deliverySearch, 350);
+  // All search terms query the server, including orders outside the current date.
+  const remoteDeliverySearch = deliverySearch.trim();
+  const debouncedDeliverySearch = useDebouncedValue(remoteDeliverySearch, 200);
   const [noveltySearch, setNoveltySearch] = useState("");
   const [noveltyStatusFilter, setNoveltyStatusFilter] = useState("todos");
   const [noveltyTypeFilter, setNoveltyTypeFilter] = useState("todas");
@@ -2218,48 +2223,16 @@ export function DeliveryPage({
   }, [api, empresaId, sucursalId, noveltyStatusFilter, noveltyOffset]);
 
   const loadAdmin = useCallback(async (isCurrentRequest = () => true) => {
-    // Fetch the date context once; operational views and status cards filter locally.
     const queryPlan = buildDeliveryAdminQueryPlan({ filtro, fechaFiltro, deliverySearch: debouncedDeliverySearch });
-    const baseParams = {
+    const data = await api.listarDomiciliosAdmin({
       empresaId,
       sucursalId,
       fecha: queryPlan.fecha,
       q: queryPlan.q,
-    };
-
-    if (queryPlan.useFallbackFilters) {
-      try {
-        const primaryData = await api.listarDomiciliosAdmin({ ...baseParams, filtro: queryPlan.primaryFilter });
-        const primaryItems = filterDomicilioItems(normalizeDeliveryItemsPayload(primaryData)).filter(item => !isCanceledDeliveryStatus(item));
-        if (primaryItems.length > 0) {
-          if (!isCurrentRequest()) return;
-          setAdminItems(primaryItems);
-          return;
-        }
-      } catch (primaryError) {
-        if (isServiceCapacityError(primaryError)) throw primaryError;
-        console.warn("Busqueda rapida de domicilio por pedido no disponible, usando respaldo por estados:", primaryError);
-      }
-    }
-
-    const results = await Promise.allSettled(
-      queryPlan.filtersToFetch.map(nextFilter => api.listarDomiciliosAdmin({ ...baseParams, filtro: nextFilter }))
-    );
-    const fulfilledResults = results.filter(result => result.status === "fulfilled");
-    if (results.length > 0 && fulfilledResults.length === 0) {
-      throw results[0].reason;
-    }
-    const deduped = new Map();
-    for (const result of fulfilledResults) {
-      const data = result.value;
-      for (const item of Array.isArray(data.items) ? data.items : []) {
-        const key = String(item?.idEntrega || item?.id_entrega || item?.pedidoID || item?.pedidoId || item?.idPedido || item?.numeroPedido || item?.numero_pedido || "");
-        if (!key) continue;
-        deduped.set(key, item);
-      }
-    }
+      filtro: queryPlan.primaryFilter,
+    });
     if (!isCurrentRequest()) return;
-    setAdminItems(filterDomicilioItems(Array.from(deduped.values())).filter(item => !isCanceledDeliveryStatus(item)));
+    setAdminItems(filterDomicilioItems(normalizeDeliveryItemsPayload(data)).filter(item => !isCanceledDeliveryStatus(item)));
   }, [api, empresaId, sucursalId, filtro, fechaFiltro, debouncedDeliverySearch]);
 
   const loadAvailableOrders = useCallback(async coords => {
@@ -2755,7 +2728,7 @@ export function DeliveryPage({
   };
 
   const openRegularizationModal = () => {
-    if (!adminRole) return;
+    if (!canManageDeliveries) return;
     setError("");
     setRegularizationError("");
     setRegularizationForm(current => ({
@@ -2790,7 +2763,7 @@ export function DeliveryPage({
   };
 
   const onSaveRegularization = async () => {
-    if (!adminRole) return;
+    if (!canManageDeliveries) return;
 
     let payload;
     try {
@@ -2982,7 +2955,7 @@ export function DeliveryPage({
 
   const bulkAssignRunning = useRef(false);
   const onAssignBatch = async (items, nextCourierId) => {
-    if (!adminRole || actionKey || bulkAssignRunning.current || isOffline) {
+    if (!canManageDeliveries || actionKey || bulkAssignRunning.current || isOffline) {
       throw new Error("La asignación no está disponible. Revisa la conexión y espera a que termine la operación actual.");
     }
     bulkAssignRunning.current = true;
@@ -3237,15 +3210,15 @@ export function DeliveryPage({
   const availableSummary = availableItems.length
     ? `${availableItems.length} pedidos listos para domicilios`
     : "No hay pedidos disponibles para tomar";
-  const effectiveDeliverySearch = modo === "admin" ? debouncedDeliverySearch : deliverySearch;
-  const adminOrderSearchActive = modo === "admin" && deliverySearchIsOrderNumber(effectiveDeliverySearch);
+  const effectiveDeliverySearch = deliverySearch;
+  const adminSearchActive = modo === "admin" && Boolean(effectiveDeliverySearch.trim());
 
   const dispatchItems = useMemo(() => {
     if (modo === "disponibles") return availableItems;
     if (modo === "mis-pedidos") return myOrdersItems;
-    if (adminOrderSearchActive) return adminItems;
+    if (adminSearchActive) return adminItems;
     return visibleAdminItems;
-  }, [modo, availableItems, myOrdersItems, adminOrderSearchActive, adminItems, visibleAdminItems]);
+  }, [modo, availableItems, myOrdersItems, adminSearchActive, adminItems, visibleAdminItems]);
 
   const dispatchFilteredBaseItems = useMemo(() => (
     dispatchItems.filter(item => (
@@ -3256,10 +3229,10 @@ export function DeliveryPage({
   ), [effectiveDeliverySearch, dispatchItems, fechaFiltro, dispatchZona]);
 
   const filteredDispatchItems = useMemo(() => {
-    return adminOrderSearchActive
+    return adminSearchActive
       ? dispatchFilteredBaseItems
       : dispatchFilteredBaseItems.filter(item => deliveryMatchesOperationalView(item, dispatchView));
-  }, [adminOrderSearchActive, dispatchFilteredBaseItems, dispatchView]);
+  }, [adminSearchActive, dispatchFilteredBaseItems, dispatchView]);
 
   useEffect(() => {
     const detailItems = deliveryDrawerOpen && selectedDeliveryItem
@@ -3448,7 +3421,7 @@ export function DeliveryPage({
             : { label: "Abierta", tone: "pending" };
         const client = String(raw?.cliente || raw?.nombreCliente || raw?.destinatario || raw?.nombreDestinatario || "Cliente sin nombre").trim();
         const phone = String(raw?.telefono || raw?.telefonoCliente || raw?.telefonoDestino || raw?.celular || "").trim();
-        const courier = String(raw?.domiciliario || raw?.nombreDomiciliario || raw?.repartidor || (raw?.domiciliarioID ? `Domiciliario ${raw.domiciliarioID}` : "Sin asignar")).trim();
+        const courier = noveltyCourierName(raw, domiciliarios);
         const observation = String(
           raw?.observacionResolucion
           || raw?.observacion_resolucion
@@ -3539,7 +3512,7 @@ export function DeliveryPage({
         .filter(row => ["cliente-no-responde", "direccion-incorrecta", "rechazo"].includes(row.type?.key))
         .reduce((acc, row) => acc + (row.total || 1), 0),
     };
-  }, [noveltyPayload, noveltySearch, noveltyStatusFilter, noveltyTypeFilter]);
+  }, [noveltyPayload, noveltySearch, noveltyStatusFilter, noveltyTypeFilter, domiciliarios]);
   const deliveryMetricStates = useMemo(() => {
     const deliveryRows = [
       { key: "entregados", label: "Entregados", value: metricNumber(deliveryMetrics.resumen.entregados), tone: "is-success", Icon: CheckCircle2 },
@@ -3925,7 +3898,7 @@ export function DeliveryPage({
                     value={deliverySearch}
                     maxLength={DELIVERY_SEARCH_MAX_LENGTH}
                     onChange={event => setDeliverySearch(normalizeDeliverySearchInput(event.target.value))}
-                    placeholder="Pedido, cliente..."
+                    placeholder="Pedido, destinatario, cliente..."
                     aria-label="Buscar domicilio"
                   />
                 </label>
@@ -3959,7 +3932,7 @@ export function DeliveryPage({
                   onChange={event => setFechaFiltro(event.target.value)}
                   aria-label="Fecha de domicilio"
                 />
-                {adminRole ? (
+                {canManageDeliveries ? (
                   <button type="button" className="delivery-mobile-regularize" onClick={openRegularizationModal} disabled={Boolean(actionKey)}>
                     Regularizar
                   </button>
@@ -4100,7 +4073,7 @@ export function DeliveryPage({
               <span className={`dispatch-connection ${isOffline ? "is-offline" : ""}`} role="status">
                 <span aria-hidden="true" />{isOffline ? "Sin internet" : availableCoords ? "GPS activo" : "En línea"}
               </span>
-              {adminRole ? (
+              {canManageDeliveries ? (
                 <button
                   type="button"
                   className="btn-outline orders-header-refresh"
@@ -4149,8 +4122,8 @@ export function DeliveryPage({
                     value={deliverySearch}
                     maxLength={DELIVERY_SEARCH_MAX_LENGTH}
                     onChange={event => setDeliverySearch(normalizeDeliverySearchInput(event.target.value))}
-                    placeholder="Pedido, cliente, destinatario o direccion"
-                    aria-label="Buscar domicilio por pedido, cliente, destinatario o direccion"
+                    placeholder="Pedido, destinatario, cliente, tel?fono o direcci?n"
+                    aria-label="Buscar domicilio por pedido, destinatario, cliente, tel?fono o direcci?n"
                   />
                 </div>
               </label>
@@ -4192,14 +4165,14 @@ export function DeliveryPage({
               <button type="button" className="dispatch-reset" disabled={Boolean(actionKey)} onClick={() => { setDeliverySearch(""); setDispatchZona(""); setFiltro("hoy"); setFechaFiltro(todayIso()); }}>Restablecer</button>
 
             </section>
-            {adminOrderSearchActive && <p className="dispatch-filter-summary" role="status">La búsqueda por número incluye todas las fechas y estados. El filtro de zona sigue activo.</p>}
+            {adminSearchActive && <p className="dispatch-filter-summary" role="status">La búsqueda por número incluye todas las fechas y estados. El filtro de zona sigue activo.</p>}
 
 
             <DeliveryDispatchBoard
               toolbar={<div className="dispatch-integrated-toolbar">
                 <nav className="dispatch-view-tabs dispatch-unified-tabs" aria-label="Vista operativa">
                   {DISPATCH_VIEWS.map(view => (
-                    <button key={view.key} type="button" aria-pressed={(adminOrderSearchActive ? "todos" : dispatchView) === view.key} disabled={Boolean(actionKey) || adminOrderSearchActive} onClick={() => { setDispatchView(view.key); setStatusFilter("todos"); }}>
+                    <button key={view.key} type="button" aria-pressed={(adminSearchActive ? "todos" : dispatchView) === view.key} disabled={Boolean(actionKey) || adminSearchActive} onClick={() => { setDispatchView(view.key); setStatusFilter("todos"); }}>
                       <span>{view.label}</span><strong>{dispatchViewCounts[view.key]}</strong>
                     </button>
                   ))}
@@ -4236,7 +4209,7 @@ export function DeliveryPage({
                   && ["asignado", "en-camino"].includes(deliveryStatusMeta(order).key)).length,
               }))}
               contextKey={`${empresaId}:${sucursalId}:${modo}:${filtro}:${fechaFiltro}:${normalizeSearchText(effectiveDeliverySearch)}:${statusFilter}:${dispatchZona}:${dispatchView}`}
-              canAssign={adminRole} busy={Boolean(actionKey)} loading={loading} offline={isOffline}
+              canAssign={canManageDeliveries} busy={Boolean(actionKey)} loading={loading} offline={isOffline}
               onOpen={openDeliveryDetail} onMap={openMaps}
               onEvidence={openEvidenceModal} onNovelty={setNoveltiesModalItem}
               onStatus={openStatusModal} onAssign={onAssignBatch} onRefresh={refreshAll}
@@ -5385,7 +5358,7 @@ export function DeliveryPage({
                   <div className="delivery-courier-actions">
                     <button type="button" className="btn-outline" onClick={() => openDeliveryDetail(item)}>Ver detalle</button>
                     <button type="button" className="btn-outline" onClick={() => openMaps(item)}>Abrir Maps</button>
-                    {adminRole || canDomiciliarioSelfAssign ? (
+                    {canManageDeliveries || canDomiciliarioSelfAssign ? (
                       <button type="button" className="btn-primary" onClick={() => onTomar(item)} disabled={actionKey === `tomar-${item.idEntrega}`}>
                         {actionKey === `tomar-${item.idEntrega}` ? "Tomando..." : "Tomar pedido"}
                       </button>
@@ -5878,7 +5851,7 @@ export function DeliveryPage({
                 <div className="delivery-courier-actions">
                   <button type="button" className="btn-outline" onClick={() => openMaps(selectedDeliveryItem)}>Abrir en Google Maps</button>
                   <button type="button" className="btn-outline" onClick={() => openWhatsApp(selectedDeliveryItem)}>WhatsApp</button>
-                  {modo === "disponibles" && (adminRole || canDomiciliarioSelfAssign) ? (
+                  {modo === "disponibles" && (canManageDeliveries || canDomiciliarioSelfAssign) ? (
                     <button
                       type="button"
                       className="btn-primary"
