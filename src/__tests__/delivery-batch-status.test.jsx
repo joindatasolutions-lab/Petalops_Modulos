@@ -4,6 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 import { commonBatchStatuses } from "../domain/delivery/deliveryBatchStatus.js";
 import { assignDeliveryBatch } from "../domain/delivery/deliveryBatchAssignment.js";
 import { DeliveryDispatchBoard } from "../domain/delivery/DeliveryDispatchBoard.jsx";
+import { DeliveryBatchStatusDialog } from "../domain/delivery/DeliveryBatchStatusDialog.jsx";
+
+// Render dialog contents without the browser-only portal in these server-rendered tests.
+vi.mock("../domain/delivery/DeliveryActionMenu.jsx", async importOriginal => ({
+  ...await importOriginal(),
+  DeliveryDialog: ({ children }) => children,
+}));
 
 describe("cambios de estado por lote", () => {
   it("ofrece únicamente destinos comunes y excluye entregas terminales", () => {
@@ -12,8 +19,29 @@ describe("cambios de estado por lote", () => {
     expect(options("en-camino", "en-camino")).toEqual(["entregado", "no-entregado"]);
     expect(options("en-camino", "no-entregado")).toEqual(["entregado"]);
     expect(options("asignado", "en-camino")).toEqual([]);
+    expect(options("asignado", "no-entregado")).toEqual([]);
+    expect(options("pendiente")).toEqual([]);
+    expect(options("reprogramado")).toEqual([]);
     expect(options("entregado")).toEqual([]);
     expect(options()).toEqual([]);
+  });
+  it("ofrece solo en ruta para pedidos asignados, sin saltar etapas", () => {
+    const html = renderToStaticMarkup(<DeliveryBatchStatusDialog rows={[
+      { id: 1, code: "100961", statusKey: "asignado", status: "Asignado", item: {} },
+      { id: 2, code: "100962", statusKey: "asignado", status: "Asignado", item: {} },
+    ]} />);
+    expect(html).toContain('value="en-ruta"');
+    expect(html).not.toContain('value="entregado"');
+    expect(html).not.toContain('value="no-entregado"');
+    expect(html).toContain("Confirmar cambio (2)");
+  });
+  it("abre la confirmación de no entrega con motivo obligatorio para un lote en ruta", () => {
+    const html = renderToStaticMarkup(<DeliveryBatchStatusDialog initialStatus="no-entregado" rows={[
+      { id: 1, code: "100961", statusKey: "en-camino", status: "En ruta", item: {} },
+    ]} />);
+    expect(html).toContain('value="no-entregado" selected=""');
+    expect(html).toContain("Motivo para todos los pedidos *");
+    expect(html).not.toContain('value="en-ruta"');
   });
   it("permite seleccionar un pedido en ruta aunque no sea reasignable", () => {
     const html = renderToStaticMarkup(<DeliveryDispatchBoard rows={[{ id: 1, code: "100961", item: {}, statusEligible: true, statusKey: "en-camino" }]} couriers={[]} canAssign />);

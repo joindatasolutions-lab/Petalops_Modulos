@@ -2,9 +2,9 @@ import { useRef, useState } from "react";
 import { DeliveryDialog } from "./DeliveryActionMenu.jsx";
 import { commonBatchStatuses } from "./deliveryBatchStatus.js";
 
-export function DeliveryBatchStatusDialog({ rows, busy, offline, onClose, onSubmit, onComplete }) {
+export function DeliveryBatchStatusDialog({ rows, initialStatus, busy, offline, onClose, onSubmit, onComplete }) {
   const options = commonBatchStatuses(rows);
-  const [form, setForm] = useState({ estado: options[0]?.value || "", motivo: "", observaciones: "" });
+  const [form, setForm] = useState({ estado: options.find(option => option.value === initialStatus)?.value || options[0]?.value || "", motivo: "", observaciones: "" });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const running = useRef(false);

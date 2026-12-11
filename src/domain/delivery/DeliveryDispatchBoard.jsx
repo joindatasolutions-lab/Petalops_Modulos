@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "./deliveryDispatchBoard.css";
 import { DeliveryBatchStatusDialog } from "./DeliveryBatchStatusDialog.jsx";
+import { commonBatchStatuses } from "./deliveryBatchStatus.js";
 import { DeliveryActionMenu, DeliveryDialog } from "./DeliveryActionMenu.jsx";
 
 export function DeliveryDispatchBoard({ rows, couriers, contextKey, busy, loading, offline, canAssign, toolbar, onOpen, onMap, onEvidence, onNovelty, onStatus, onAssign, onChangeStatus, onRefresh }) {
   const [selectedIds, setSelectedIds] = useState([]);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [statusTarget, setStatusTarget] = useState("");
   const [courierFilter, setCourierFilter] = useState("");
   rows = rows.filter(row => !courierFilter || String(row.courierId) === courierFilter);
   const [courierId, setCourierId] = useState("");
@@ -90,7 +92,8 @@ export function DeliveryDispatchBoard({ rows, couriers, contextKey, busy, loadin
             <strong>{selected.length} seleccionados</strong>
             <button type="button" disabled={locked} onClick={() => changeSelection([])}>Limpiar selección ({selected.length})</button>
             <button type="button" className="dispatch-primary" disabled={locked || !canAssignSelection} onClick={() => { setReview(false); setAssignmentOpen(true); }}>{actionLabel}</button>
-            <button type="button" className="dispatch-primary" disabled={locked || !selected.every(row => row.statusEligible)} onClick={() => setStatusOpen(true)}>Cambiar estados</button>
+            {commonBatchStatuses(selected).map(option => <button key={option.value} type="button" className="dispatch-primary" disabled={locked || !selected.every(row => row.statusEligible)} onClick={() => { setStatusTarget(option.value); setStatusOpen(true); }}>Marcar {option.label.toLowerCase()} ({selected.length})</button>)}
+            {!commonBatchStatuses(selected).length && <span role="status">Selecciona pedidos de la misma etapa para cambiar su estado en lote.</span>}
           </div>}
         </div>
         {selectionNotice && <p role="status" className="dispatch-table-note">{selectionNotice}</p>}
@@ -118,7 +121,7 @@ export function DeliveryDispatchBoard({ rows, couriers, contextKey, busy, loadin
         <p className="dispatch-table-note">{canAssign ? "Selecciona uno o varios pedidos para cambiar estados, asignar o reasignar domiciliario." : "Consulta el detalle para supervisar cada entrega."}</p>
       </div>
 
-      {canAssign && statusOpen && <DeliveryBatchStatusDialog rows={selected} busy={busy || loading} offline={offline} onClose={() => setStatusOpen(false)} onSubmit={onChangeStatus} onComplete={outcome => {
+      {canAssign && statusOpen && <DeliveryBatchStatusDialog rows={selected} initialStatus={statusTarget} busy={busy || loading} offline={offline} onClose={() => setStatusOpen(false)} onSubmit={onChangeStatus} onComplete={outcome => {
         setResults(outcome); setResultsLabel("actualizados"); setSelectedIds([]); setStatusOpen(false);
       }} />}
       {canAssign && assignmentOpen && <DeliveryDialog title={actionLabel} locked={busy} onClose={() => { setAssignmentOpen(false); setReview(false); }}>
