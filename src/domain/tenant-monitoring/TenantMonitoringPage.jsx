@@ -31,6 +31,13 @@ const FILTER_WITHOUT_TODAY = "withoutToday";
 const FILTER_INACTIVE = "inactive";
 const DEFAULT_SORT = "monthDesc";
 
+function currentMonitoringMonth() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Bogota", year: "numeric", month: "2-digit",
+  }).formatToParts(new Date());
+  return `${parts.find(part => part.type === "year").value}-${parts.find(part => part.type === "month").value}`;
+}
+
 function normalizeText(value) {
   return String(value || "")
     .normalize("NFD")
@@ -268,6 +275,10 @@ export function TenantMonitoringPage({
   const [activeFilter, setActiveFilter] = useState(FILTER_ALL);
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState(DEFAULT_SORT);
+  const [selectedMonth, setSelectedMonth] = useState(currentMonitoringMonth);
+  const currentMonth = currentMonitoringMonth();
+  const monthLabel = new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric" })
+    .format(new Date(`${selectedMonth}-01T12:00:00`));
   const displayUserName = String(session?.nombre || session?.login || "joinadmin").trim() || "joinadmin";
 
   const loadData = useCallback(async () => {
@@ -278,7 +289,8 @@ export function TenantMonitoringPage({
     setError("");
     setRefreshNotice("");
     try {
-      const nextPayload = await api.listarSeguimientoTenants({ limit: 100 });
+      const [anio, mes] = selectedMonth.split("-").map(Number);
+      const nextPayload = await api.listarSeguimientoTenants({ limit: 100, anio, mes });
       setPayload(nextPayload || null);
       setForbidden(false);
       setLastUpdatedAt(formatLastUpdated(new Date()));
@@ -299,7 +311,7 @@ export function TenantMonitoringPage({
       requestInFlightRef.current = false;
       setLoading(false);
     }
-  }, [api, canViewTenantMonitoring, payload]);
+  }, [api, canViewTenantMonitoring, payload, selectedMonth]);
 
   useEffect(() => {
     if (!payload && !loading && !error && !forbidden) void loadData();
@@ -337,6 +349,15 @@ export function TenantMonitoringPage({
     setActiveFilter(FILTER_ALL);
     setSearchTerm("");
     setSortBy(DEFAULT_SORT);
+  };
+
+  const changeMonth = value => {
+    if (loading || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value) || value < "0001-01" || value > currentMonth || value === selectedMonth) return;
+    setSelectedMonth(value);
+    setPayload(null);
+    setError("");
+    setRefreshNotice("");
+    setLastUpdatedAt("");
   };
 
   if (!canViewTenantMonitoring || forbidden) {
@@ -410,7 +431,29 @@ export function TenantMonitoringPage({
           </div>
         </header>
 
-        <section className="tenant-monitoring-summary" aria-label="Resumen de empresas">
+        <section className="tenant-monitoring-period" aria-label="Periodo de seguimiento">
+          <label htmlFor="tenant-monitoring-month">
+            <CalendarDays size={18} aria-hidden="true" />
+            <span>Mes de consulta</span>
+            <input
+              id="tenant-monitoring-month"
+              type="month"
+              min="0001-01"
+              max={currentMonth}
+              value={selectedMonth}
+              onChange={event => changeMonth(event.target.value)}
+              disabled={loading}
+            />
+          </label>
+          <span>Periodo mensual: {monthLabel}. Los indicadores de hoy corresponden al día actual.</span>
+          {selectedMonth !== currentMonth ? (
+            <button type="button" className="btn-outline" onClick={() => changeMonth(currentMonth)} disabled={loading}>
+              Volver al mes actual
+            </button>
+          ) : null}
+        </section>
+
+        <section className="tenant-monitoring-summary" aria-label={`Resumen de empresas: ${monthLabel}`}>
           {isInitialLoading ? (
             <>
               <MetricSkeleton />
@@ -608,7 +651,7 @@ export function TenantMonitoringPage({
               <header>
                 <div>
                   <h2 id="tenant-monitoring-chart-title">Pedidos del mes</h2>
-                  <p>Empresas con mayor actividad</p>
+                  <p>Empresas con mayor actividad · {monthLabel}</p>
                 </div>
                 <BarChart3 size={20} strokeWidth={2} aria-hidden="true" />
               </header>

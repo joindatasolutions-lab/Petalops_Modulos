@@ -6718,6 +6718,40 @@
   font-weight: 650 !important;
 }
 
+.tenant-monitoring-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-bottom: 18px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.tenant-monitoring-period label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: #334155;
+  font-weight: 650;
+}
+
+.tenant-monitoring-period input {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #ead5e2;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+}
+
+.tenant-monitoring-period input:focus-visible {
+  outline: 2px solid #e91e72;
+  outline-offset: 2px;
+}
+
 .tenant-monitoring-header-actions {
   display: flex !important;
   align-items: center !important;
