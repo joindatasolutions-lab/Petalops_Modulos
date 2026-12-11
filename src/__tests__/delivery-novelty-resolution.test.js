@@ -4,6 +4,13 @@ import { buildNoveltyResolution } from "../domain/delivery/deliveryNoveltyResolu
 const form = { accion: "entregar", observacion: " Entregado al destinatario ", recibidoNombre: " Ana ", recibidoDocumento: " 123 " };
 
 describe("resolución de novedades de domicilios", () => {
+  it("cierra el reporte sin enviar cambios de entrega ni reprogramación", () => {
+    const payload = buildNoveltyResolution({ raw: { idEntrega: 42, idNovedad: 71 } }, { ...form, accion: "cerrar", reprogramarPara: "2026-11-11T09:00" }, "admin");
+    expect(payload).toEqual({ entregaId: 42, idNovedad: 71, accion: "cerrar", usuarioCambio: "admin", observaciones: "Entregado al destinatario" });
+  });
+  it("exige el reporte específico para cerrar", () => {
+    expect(() => buildNoveltyResolution({ raw: { idEntrega: 42 } }, { ...form, accion: "cerrar" }, "admin")).toThrow("identificar la novedad");
+  });
   it.each([
     { item: { idEntrega: 42 } },
     { item: { id_entrega: 42 } },

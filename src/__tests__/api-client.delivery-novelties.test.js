@@ -8,6 +8,15 @@ function setup(response) {
   vi.stubGlobal("localStorage", { getItem: () => "test-token" });
   return { api: createApiClient({ apiBaseUrl: "https://api.test" }), fetchMock };
 }
+it("envía el identificador del reporte al cerrar sin entregar", async () => {
+  const { api, fetchMock } = setup({ status: "ok", idEntrega: 10, estado: "NoEntregado" });
+  await api.resolverNovedadEntrega({ entregaId: 10, idNovedad: 71, accion: "cerrar", usuarioCambio: "admin", observaciones: "Incidente atendido" });
+  const [url, request] = fetchMock.mock.calls[0];
+  expect(url).toBe("https://api.test/domicilios/10/resolver-novedad");
+  expect(request.body.get("idNovedad")).toBe("71");
+  expect(request.body.get("accion")).toBe("cerrar");
+  expect(request.body.has("reprogramarPara")).toBe(false);
+});
 it.each(["entregar", "nuevo_intento", "devolver_disponibles"])("resuelve %s usando multipart", async accion => {
   const { api, fetchMock } = setup({ status: "ok", idEntrega: 123, estado: "Asignado" });
   const result = await api.resolverNovedadEntrega({ entregaId: 10, accion, usuarioCambio: "admin", observaciones: "Cliente confirmado", reprogramarPara: "2026-11-11T09:00:00-05:00" });

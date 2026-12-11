@@ -1,6 +1,6 @@
 // The current API assigns one delivery at a time. Preserve each result so a
 // retry never silently repeats successful assignments.
-export async function assignDeliveryBatch({ items, freshItems, isEligible, isUnchanged = () => true, reassign = false, assign }) {
+export async function assignDeliveryBatch({ items, freshItems, isEligible, isUnchanged = () => true, reassign = false, assign, successMessage }) {
   const current = new Map(freshItems.map(item => [String(item.idEntrega), item]));
   const results = [];
   const seen = new Set();
@@ -16,7 +16,7 @@ export async function assignDeliveryBatch({ items, freshItems, isEligible, isUnc
     try {
       await assign(fresh);
       const wasReassigned = typeof reassign === "function" ? reassign(item) : reassign;
-      results.push({ item, status: "success", message: wasReassigned ? "Reasignado correctamente." : "Asignado correctamente." });
+      results.push({ item, status: "success", message: successMessage || (wasReassigned ? "Reasignado correctamente." : "Asignado correctamente.") });
     } catch (error) {
       results.push({ item, status: Number(error?.status) === 409 ? "conflict" : "error", message: error?.detail || error?.message || "No fue posible asignar. Actualiza antes de reintentar." });
     }
