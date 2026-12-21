@@ -403,7 +403,7 @@ export function createApiClient(config) {
       return requestJson(`/auth/usuarios/empresas/${empresaId}`);
     },
 
-    async listarClientes({ empresaId, q = "", celular = "", telefono = "", soloActivos = false, includeMetrics = false, page = null, pageSize = null }) {
+    async listarClientes({ empresaId, q = "", celular = "", telefono = "", soloActivos = false, includeMetrics = false, page = null, pageSize = null, signal }) {
       const params = new URLSearchParams();
       params.set("empresaID", String(empresaId));
       const safeSearch = normalizeSearchParam(q);
@@ -414,7 +414,7 @@ export function createApiClient(config) {
       if (includeMetrics) params.set("includeMetrics", "true");
       if (page != null) params.set("page", String(page));
       if (pageSize != null) params.set("pageSize", String(pageSize));
-      return requestJson(`/clientes?${params.toString()}`);
+      return requestJson(`/clientes?${params.toString()}`, { signal });
     },
 
     async obtenerMetricasClientes({ tenantId, startDate, endDate, comparison = true }) {
