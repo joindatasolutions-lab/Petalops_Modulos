@@ -1,8 +1,9 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 
 import { LoginPage } from "./domain/auth/LoginPage.jsx";
+import { CompanySuspendedDialog } from "./domain/auth/CompanySuspendedDialog.jsx";
 import { tenantConfig } from "./config/tenantConfig.js";
-import { AUTH_EXPIRED_EVENT, createApiClient } from "./infrastructure/apiClient.js";
+import { AUTH_EXPIRED_EVENT, COMPANY_SUSPENDED_EVENT, isCompanySuspendedError, createApiClient } from "./infrastructure/apiClient.js";
 
 const TOKEN_KEY = "petalops_access_token";
 const VIEW_KEY = "petalops_active_view";
@@ -132,6 +133,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState("");
   const [view, setView] = useState(() => readStoredView());
+  const [companySuspended, setCompanySuspended] = useState(false);
   const [sessionExpiredOpen, setSessionExpiredOpen] = useState(false);
 
   useEffect(() => {
@@ -146,8 +148,9 @@ export default function App() {
         const me = await api.me();
         setView(resolveSessionView(me, readStoredView()));
         setSession(me);
-      } catch {
-        globalThis.localStorage?.removeItem(TOKEN_KEY);
+      } catch (error) {
+        if (isCompanySuspendedError(error)) setCompanySuspended(true);
+        else globalThis.localStorage?.removeItem(TOKEN_KEY);
       } finally {
         setAuthLoading(false);
       }
@@ -174,6 +177,12 @@ export default function App() {
     globalThis.addEventListener?.(AUTH_EXPIRED_EVENT, handleAuthExpired);
     return () => globalThis.removeEventListener?.(AUTH_EXPIRED_EVENT, handleAuthExpired);
   }, [session]);
+
+  useEffect(() => {
+    const handleSuspended = () => setCompanySuspended(true);
+    globalThis.addEventListener?.(COMPANY_SUSPENDED_EVENT, handleSuspended);
+    return () => globalThis.removeEventListener?.(COMPANY_SUSPENDED_EVENT, handleSuspended);
+  }, []);
 
   const canPedidos = hasModuleAccess(session, "pedidos");
   const canCatalogo = hasModuleAccess(session, "catalogo");
@@ -222,6 +231,7 @@ export default function App() {
 
   const handleLogin = async ({ login, password }) => {
     setAuthError("");
+    setCompanySuspended(false);
     setAuthLoading(true);
     try {
       const response = await api.login({ login, password });
@@ -230,8 +240,12 @@ export default function App() {
       setView(resolveSessionView(nextSession, readStoredView()));
       setSession(nextSession);
     } catch (error) {
+      if (isCompanySuspendedError(error)) {
+        setCompanySuspended(true);
+        return;
+      }
       const message = error?.message;
-      const isInvalidCredentials = Number(error?.status) === 401 || Number(error?.status) === 403;
+      const isInvalidCredentials = Number(error?.status) === 401;
       setAuthError(
         isInvalidCredentials
           ? "Usuario o contraseña incorrectos. Verifica tus datos e intenta nuevamente."
@@ -247,6 +261,7 @@ export default function App() {
   const handleLogout = () => {
     globalThis.localStorage?.removeItem(TOKEN_KEY);
     globalThis.localStorage?.removeItem(VIEW_KEY);
+    setCompanySuspended(false);
     setSessionExpiredOpen(false);
     setSession(null);
     setView("pipeline");
@@ -255,6 +270,15 @@ export default function App() {
   const handleReloadSession = () => {
     globalThis.location?.reload();
   };
+
+  if (companySuspended) {
+    return (
+      <>
+        <div inert="" aria-hidden="true"><LoginPage onSubmit={handleLogin} loading={false} /></div>
+        <CompanySuspendedDialog onReturnToLogin={handleLogout} />
+      </>
+    );
+  }
 
   if (authLoading && !session) {
     return <LoginPage onSubmit={handleLogin} loading error={authError} />;
