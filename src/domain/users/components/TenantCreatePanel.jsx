@@ -192,10 +192,11 @@ export function TenantCreatePanel({ form, setForm, saving, onSubmit, onCancel, f
           </label>
           <label>
             <span>Estado</span>
-            <select value={form.estado} onChange={event => update("estado", event.target.value)}>
+            <select disabled={isEdit} value={form.estado} onChange={event => update("estado", event.target.value)}>
               <option value="Activo">Activo</option>
               <option value="Inactivo">Inactivo</option>
             </select>
+            {isEdit ? <small>Gestiona la suspensión o reactivación desde el perfil de la empresa.</small> : null}
             <FieldError message={errorFor("estado")} />
           </label>
         </fieldset>

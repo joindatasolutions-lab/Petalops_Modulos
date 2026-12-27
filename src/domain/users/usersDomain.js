@@ -1,3 +1,4 @@
+import { normalizeCompanyStatus } from "./companyStatus.js";
 export const MODULE_HELP = {
   pipeline: "Permite consultar y gestionar el flujo operativo general de pedidos.",
   pedidos: "Permite gestionar pedidos, aprobaciones y consulta operativa.",
@@ -232,7 +233,7 @@ export class TenantCompanyFormModel {
       celular: readEmpresaField(empresa, "celular", "celular"),
       slug: readEmpresaField(empresa, "slug", "slug"),
       planID: String(empresa?.planID ?? empresa?.plan_id ?? 1),
-      estado: readEmpresaField(empresa, "estado", "estado", "Activo") || "Activo",
+      estado: normalizeCompanyStatus(readEmpresaField(empresa, "estado", "estado", "Activo")),
       sucursalNombre: readEmpresaField(empresa, "sucursalNombre", "sucursal_nombre"),
     });
   }

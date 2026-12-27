@@ -7,6 +7,12 @@ function requirePedidoVersion(version) {
 
 const PEDIDOS_MAX_PAGE_SIZE = 300;
 const LOGIN_TIMEOUT_MS = 30000;
+export const COMPANY_SUSPENDED_EVENT = "petalops:company-suspended";
+export function isCompanySuspendedError(error) {
+  return Number(error?.status) === 403
+    && ["Empresa no activa", "Empresa suspendida o inactiva"].includes(error?.detail);
+}
+
 export const AUTH_EXPIRED_EVENT = "petalops:auth-expired";
 const NETWORK_ERROR_MESSAGE = "Sin conexión con el servidor. Verifica tu red e intenta de nuevo.";
 const NETWORK_RETRY_DELAYS_MS = [500, 1200];
@@ -198,6 +204,9 @@ export function createApiClient(config) {
     error.code = code;
     error.module = module;
     error.requestId = requestId;
+    if (isCompanySuspendedError(error)) {
+      globalThis.dispatchEvent?.(new Event(COMPANY_SUSPENDED_EVENT));
+    }
     return error;
   };
 
@@ -403,7 +412,7 @@ export function createApiClient(config) {
       return requestJson(`/auth/usuarios/empresas/${empresaId}`);
     },
 
-    async listarClientes({ empresaId, q = "", celular = "", telefono = "", soloActivos = false, includeMetrics = false, page = null, pageSize = null }) {
+    async listarClientes({ empresaId, q = "", celular = "", telefono = "", soloActivos = false, includeMetrics = false, page = null, pageSize = null, signal }) {
       const params = new URLSearchParams();
       params.set("empresaID", String(empresaId));
       const safeSearch = normalizeSearchParam(q);
@@ -414,7 +423,7 @@ export function createApiClient(config) {
       if (includeMetrics) params.set("includeMetrics", "true");
       if (page != null) params.set("page", String(page));
       if (pageSize != null) params.set("pageSize", String(pageSize));
-      return requestJson(`/clientes?${params.toString()}`);
+      return requestJson(`/clientes?${params.toString()}`, { signal });
     },
 
     async obtenerMetricasClientes({ tenantId, startDate, endDate, comparison = true }) {
@@ -551,6 +560,14 @@ export function createApiClient(config) {
 
     async crearEmpresaGestion(payload) {
       return this.crearTenantGestion(payload);
+    },
+
+    async actualizarEstadoEmpresa({ empresaId, estado }) {
+      return requestJson(`/auth/usuarios/empresas/${empresaId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ estado }),
+      });
     },
 
     async actualizarEmpresaGestion({ empresaId, ...payload }) {

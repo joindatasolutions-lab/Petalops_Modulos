@@ -1,7 +1,7 @@
 import { Download, Search } from "lucide-react";
 import { formatearCOP } from "../../shared/utils.js";
 
-export function ClientsTableView({ canManageClients, items, q, onEdit, onExport, onSearchChange, loading = false, initialLoading = false, loadError = "" }) {
+export function ClientsTableView({ canManageClients, items, q, onEdit, onExport, onSearchChange, onSearchSubmit, loading = false, initialLoading = false, loadError = "" }) {
   return (
     <>
       <section className="clients-table-toolbar" aria-label="Busqueda de clientes">
@@ -14,14 +14,17 @@ export function ClientsTableView({ canManageClients, items, q, onEdit, onExport,
             <Search size={17} strokeWidth={2} aria-hidden="true" />
             <input
               type="text"
-              placeholder="Buscar por nombre, documento, telefono o email"
+              placeholder="Buscar clientes"
+              aria-label="Buscar clientes"
+              maxLength={64}
+              onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); onSearchSubmit?.(); } }}
               value={q}
               onChange={event => onSearchChange(event.target.value)}
             />
           </div>
           <button type="button" className="btn-outline clients-download-btn" onClick={onExport} disabled={items.length === 0}>
             <Download size={17} strokeWidth={2} aria-hidden="true" />
-            <span>Descargar Excel</span>
+            <span>Exportar pagina a Excel</span>
           </button>
         </div>
       </section>
@@ -46,7 +49,7 @@ export function ClientsTableView({ canManageClients, items, q, onEdit, onExport,
             )) : items.length === 0 && !loading && loadError ? (
               <tr><td colSpan={13}>No fue posible cargar clientes. Intenta actualizar.</td></tr>
             ) : items.length === 0 && !loading ? (
-              <tr><td colSpan={13}>No hay clientes registrados.</td></tr>
+              <tr><td colSpan={13}>No hay resultados para esta consulta.</td></tr>
             ) : items.map(item => <ClientRow key={item.clienteID} item={item} canManageClients={canManageClients} onEdit={onEdit} />)}
           </tbody>
         </table>

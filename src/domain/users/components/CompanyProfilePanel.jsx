@@ -10,6 +10,8 @@ export function CompanyProfilePanel({
   setProfileForm,
   profileSaving,
   onSaveProfile,
+  statusSaving,
+  onChangeStatus,
 }) {
   const updateProfile = (field, value) => setProfileForm(current => ({ ...current, [field]: value }));
 
@@ -23,30 +25,34 @@ export function CompanyProfilePanel({
         </div>
       </div>
 
-      <div className="users-create-form users-modulos-form" style={{ gap: 10 }}>
-        <label className="users-modulo-company-label" htmlFor="empresa-perfil-target">Empresa a editar</label>
-        <select
-          id="empresa-perfil-target"
-          value={empresaID}
-          onChange={event => setEmpresaID(Number(event.target.value))}
-        >
-          {empresas.map(item => <option key={item.empresaID} value={item.empresaID}>{item.nombre}</option>)}
-        </select>
+      <div className="users-create-form users-company-profile-toolbar">
+        <div className="users-company-profile-selector">
+          <label className="users-modulo-company-label" htmlFor="empresa-perfil-target">Empresa a editar</label>
+          <select
+            disabled={statusSaving}
+            id="empresa-perfil-target"
+            value={empresaID}
+            onChange={event => setEmpresaID(Number(event.target.value))}
+          >
+            {empresas.map(item => <option key={item.empresaID} value={item.empresaID}>{item.nombre}</option>)}
+          </select>
+        </div>
+        <div className="users-company-profile-status">
+          <span className={`users-company-status-badge ${profileForm.estado === "Activo" ? "is-active" : "is-inactive"}`}>
+            {loading ? "Verificando estado..." : profileForm.estado || "Sin verificar"}
+          </span>
+          <button type="button" className="btn-outline" disabled={statusSaving || profileSaving || loading || !profileForm.estado} onClick={() => onChangeStatus()}>
+            {statusSaving ? "Actualizando..." : profileForm.estado === "Inactivo" ? "Reactivar empresa" : "Inactivar empresa"}
+          </button>
+        </div>
       </div>
 
       {loading ? <p className="orders-message">Cargando datos de la empresa...</p> : null}
 
-      <form className="users-create-form users-tenant-form" onSubmit={onSaveProfile}>
+      <form className="users-create-form users-tenant-form users-company-profile-form" onSubmit={onSaveProfile}>
         <label>
           <span>Nombre comercial</span>
           <input value={profileForm.nombreComercial} onChange={event => updateProfile("nombreComercial", event.target.value)} minLength={3} required />
-        </label>
-        <label>
-          <span>Estado</span>
-          <select value={profileForm.estado} onChange={event => updateProfile("estado", event.target.value)}>
-            <option value="Activo">Activo</option>
-            <option value="Inactivo">Inactivo</option>
-          </select>
         </label>
         <label>
           <span>NIT</span>
@@ -60,7 +66,7 @@ export function CompanyProfilePanel({
           <span>Ciudad</span>
           <input value={profileForm.ciudad} onChange={event => updateProfile("ciudad", event.target.value)} />
         </label>
-        <label className="users-tenant-wide">
+        <label className="users-company-profile-address">
           <span>Direccion</span>
           <input value={profileForm.direccion} onChange={event => updateProfile("direccion", event.target.value)} />
         </label>
@@ -84,9 +90,11 @@ export function CompanyProfilePanel({
           <input type="email" value={profileForm.correoResponsable} onChange={event => updateProfile("correoResponsable", event.target.value)} />
         </label>
 
-        <button type="submit" className="btn-primary users-tenant-submit" disabled={profileSaving || loading}>
-          {profileSaving ? "Guardando..." : `Guardar datos de ${empresaSeleccionadaNombre}`}
-        </button>
+        <div className="users-company-profile-actions">
+          <button type="submit" className="btn-primary users-tenant-submit" disabled={profileSaving || statusSaving || loading}>
+            {profileSaving ? "Guardando..." : `Guardar datos de ${empresaSeleccionadaNombre}`}
+          </button>
+        </div>
       </form>
     </article>
   );

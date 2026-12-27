@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { COMPANY_INACTIVATE_CONFIRMATION, normalizeCompanyStatus, updateCompanyStatus } from "../companyStatus.js";
 import { tenantConfig } from "../../../config/tenantConfig.js";
 import { createApiClient } from "../../../infrastructure/apiClient.js";
 import { useSidebarState } from "../../../shared/useSidebarState.js";
@@ -110,6 +111,10 @@ export function useUsersManagementController({ session, canViewUsuariosGlobal })
   const [companyThemeForm, setCompanyThemeForm] = useState(INITIAL_COMPANY_THEME_FORM);
   const [companyProfileLoading, setCompanyProfileLoading] = useState(false);
   const [companyProfileSaving, setCompanyProfileSaving] = useState(false);
+  const [companyStatusSaving, setCompanyStatusSaving] = useState(false);
+  const companyStatusLock = useRef(false);
+  const selectedCompanyRef = useRef(empresaID);
+  selectedCompanyRef.current = empresaID;
   const [companyThemeSaving, setCompanyThemeSaving] = useState(false);
   const [newModulo, setNewModulo] = useState("");
   const [showAdvancedModules, setShowAdvancedModules] = useState(false);
@@ -350,7 +355,7 @@ export function useUsersManagementController({ session, canViewUsuariosGlobal })
       ]);
       setCompanyProfileForm({
         nombreComercial: empresa?.nombreComercial || "",
-        estado: empresa?.estado || "Activo",
+        estado: normalizeCompanyStatus(empresa?.estado),
         nit: empresa?.nit || "",
         celular: empresa?.celular || "",
         ciudad: empresa?.ciudad || "",
@@ -367,7 +372,7 @@ export function useUsersManagementController({ session, canViewUsuariosGlobal })
       });
     } catch (nextError) {
       console.error("Error cargando perfil de empresa:", nextError);
-      setCompanyProfileForm(INITIAL_COMPANY_PROFILE_FORM);
+      setCompanyProfileForm({ ...INITIAL_COMPANY_PROFILE_FORM, estado: "" });
       setCompanyThemeForm(INITIAL_COMPANY_THEME_FORM);
     } finally {
       setCompanyProfileLoading(false);
@@ -376,13 +381,14 @@ export function useUsersManagementController({ session, canViewUsuariosGlobal })
 
   const saveCompanyProfile = useCallback(async event => {
     event.preventDefault();
+    if (companyStatusLock.current || companyProfileSaving || !canViewUsuariosGlobal) return;
     const targetEmpresaID = Number(empresaID);
     if (!Number.isFinite(targetEmpresaID) || targetEmpresaID <= 0) return;
     setCompanyProfileSaving(true);
     setError("");
     setInfo("");
     try {
-      await api.actualizarEmpresaGestion({ empresaId: targetEmpresaID, ...companyProfileForm });
+      await api.actualizarEmpresaGestion({ empresaId: targetEmpresaID, ...companyProfileForm, estado: undefined });
       await loadEmpresas();
       setInfo("Datos de la empresa actualizados.");
     } catch (nextError) {
@@ -391,7 +397,36 @@ export function useUsersManagementController({ session, canViewUsuariosGlobal })
     } finally {
       setCompanyProfileSaving(false);
     }
-  }, [api, empresaID, companyProfileForm, loadEmpresas]);
+  }, [api, empresaID, companyProfileForm, loadEmpresas, companyProfileSaving, canViewUsuariosGlobal]);
+
+  const changeCompanyStatus = async (company = { empresaID, estado: companyProfileForm.estado }) => {
+    if (!canViewUsuariosGlobal || !session?.esGlobalJoin || companyStatusLock.current || companyProfileSaving || saving) return;
+    const targetEmpresaID = Number(company.empresaID);
+    const previousStatus = normalizeCompanyStatus(company.estado);
+    if (!targetEmpresaID || !previousStatus) return;
+    const nextStatus = previousStatus === "Activo" ? "Inactivo" : "Activo";
+    if (nextStatus === "Inactivo" && !globalThis.confirm(COMPANY_INACTIVATE_CONFIRMATION)) return;
+    companyStatusLock.current = true;
+    setCompanyStatusSaving(true);
+    setError("");
+    setInfo("");
+    try {
+      const refreshed = await updateCompanyStatus(api, targetEmpresaID, nextStatus);
+      const update = items => items.map(item => Number(item.empresaID) === targetEmpresaID ? { ...item, estado: refreshed.estado } : item);
+      setEmpresas(update);
+      setEmpresasModuloResumen(update);
+      if (Number(selectedCompanyRef.current) === targetEmpresaID) {
+        setCompanyProfileForm(current => ({ ...current, estado: refreshed.estado }));
+        setTenantEditForm(current => ({ ...current, estado: refreshed.estado }));
+      }
+      setInfo(`Estado de la empresa actualizado: ${refreshed.estado}.`);
+    } catch (nextError) {
+      setError(nextError?.detail || nextError?.message || "No fue posible actualizar el estado de la empresa.");
+    } finally {
+      companyStatusLock.current = false;
+      setCompanyStatusSaving(false);
+    }
+  };
 
   const saveCompanyTheme = useCallback(async event => {
     event.preventDefault();
@@ -719,6 +754,7 @@ export function useUsersManagementController({ session, canViewUsuariosGlobal })
 
   const submitEditTenant = async event => {
     event.preventDefault();
+    if (companyStatusLock.current) return;
     if (saving) return;
     if (!canViewUsuariosGlobal) return;
     const targetEmpresaID = Number(empresaID);
@@ -742,6 +778,7 @@ export function useUsersManagementController({ session, canViewUsuariosGlobal })
       await api.actualizarEmpresaGestion({
         empresaId: targetEmpresaID,
         ...payload,
+        estado: undefined,
       });
       await loadEmpresas();
       await loadEmpresasModuloResumen();
@@ -1191,6 +1228,8 @@ export function useUsersManagementController({ session, canViewUsuariosGlobal })
     setCompanyThemeForm,
     companyProfileLoading,
     companyProfileSaving,
+    companyStatusSaving,
+    changeCompanyStatus,
     companyThemeSaving,
     saveCompanyProfile,
     saveCompanyTheme,

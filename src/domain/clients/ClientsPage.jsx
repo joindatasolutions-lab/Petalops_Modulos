@@ -1,3 +1,4 @@
+import { useClientsSearch } from "./useClientsSearch.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { tenantConfig } from "../../config/tenantConfig.js";
@@ -21,14 +22,12 @@ import {
   clientToForm,
   extractClientItems,
   extractPayloadTotal,
-  loadAllClientPages,
   normalizeCustomerMetricItem,
   normalizeDashboardMetrics,
   isEmpresaAdminRole,
 } from "./clientsDomain.js";
 
 const CLIENTS_PAGE_SIZE = 50;
-const CLIENTS_API_PAGE_SIZE = 300;
 const CLIENTS_SEGMENT_PAGE_SIZE = 10;
 
 export function ClientsPage({
@@ -57,18 +56,19 @@ export function ClientsPage({
 }) {
   const api = useMemo(() => createApiClient(tenantConfig), []);
   const empresaId = Number(session?.empresaID || tenantConfig.empresaId);
+  const { items, total, loading, loaded: clientsLoaded, error: clientsLoadError, warning, q, setQ, page, setPage, commit, refresh: loadClientes } = useClientsSearch(api, empresaId, CLIENTS_PAGE_SIZE);
   const canManageClients = isEmpresaAdminRole(session);
   const { sidebarPinned, sidebarMobileOpen, setSidebarMobileOpen, toggleSidebar } = useSidebarState();
 
   const [activeView, setActiveView] = useState("clientes");
   const [clientsMenuOpen, setClientsMenuOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [clientsLoaded, setClientsLoaded] = useState(false);
-  const [clientsLoadError, setClientsLoadError] = useState("");
+
+
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
-  const [items, setItems] = useState([]);
+
   const [customerMetrics, setCustomerMetrics] = useState(null);
   const [metricsLoading, setMetricsLoading] = useState(false);
   const [metricsDatePreset, setMetricsDatePreset] = useState(DEFAULT_CUSTOMER_METRICS_RANGE.preset);
@@ -83,8 +83,8 @@ export function ClientsPage({
   const [segmentLoading, setSegmentLoading] = useState(false);
   const [segmentPage, setSegmentPage] = useState(1);
   const [segmentTotal, setSegmentTotal] = useState(0);
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
+
+
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingClienteId, setEditingClienteId] = useState(null);
   const [form, setForm] = useState(INITIAL_CLIENT_FORM);
@@ -94,16 +94,11 @@ export function ClientsPage({
     [customerMetrics, items]
   );
 
-  // Paginacion en cliente sobre la lista ya cargada (items completo sigue intacto
-  // para busqueda, metricas y exportacion a Excel).
-  const totalPages = Math.max(1, Math.ceil(items.length / CLIENTS_PAGE_SIZE));
+  const totalPages = total == null ? page + (items.length > 0 ? 1 : 0) : Math.max(1, Math.ceil(total / CLIENTS_PAGE_SIZE));
   const pagerItems = useMemo(() => buildPaginationItems(page, totalPages), [page, totalPages]);
-  const pagedItems = useMemo(
-    () => items.slice((page - 1) * CLIENTS_PAGE_SIZE, page * CLIENTS_PAGE_SIZE),
-    [items, page]
-  );
-  const visibleFrom = items.length > 0 ? (page - 1) * CLIENTS_PAGE_SIZE + 1 : 0;
-  const visibleTo = items.length > 0 ? Math.min(items.length, (page - 1) * CLIENTS_PAGE_SIZE + pagedItems.length) : 0;
+  const pagedItems = items;
+  const visibleFrom = items.length ? (page - 1) * CLIENTS_PAGE_SIZE + 1 : 0;
+  const visibleTo = items.length ? visibleFrom + items.length - 1 : 0;
   const segmentTotalPages = Math.max(1, Math.ceil(segmentTotal / CLIENTS_SEGMENT_PAGE_SIZE));
   const segmentPagerItems = useMemo(
     () => buildPaginationItems(segmentPage, segmentTotalPages),
@@ -113,35 +108,6 @@ export function ClientsPage({
   const segmentVisibleTo = segmentTotal > 0
     ? Math.min(segmentTotal, (segmentPage - 1) * CLIENTS_SEGMENT_PAGE_SIZE + segmentItems.length)
     : 0;
-
-  useEffect(() => {
-    setPage(1);
-  }, [items]);
-
-  const loadClientes = useCallback(async () => {
-    setLoading(true);
-    setClientsLoadError("");
-    setError("");
-    try {
-      const data = await loadAllClientPages(
-        api,
-        { empresaId, q, soloActivos: false, includeMetrics: true },
-        { pageSize: CLIENTS_API_PAGE_SIZE }
-      );
-      setItems(data);
-      setClientsLoaded(true);
-    } catch (nextError) {
-      console.error("Error cargando clientes:", nextError);
-      setClientsLoadError(nextError?.message || "No fue posible cargar clientes.");
-      setError(nextError?.message || "No fue posible cargar clientes.");
-    } finally {
-      setLoading(false);
-    }
-  }, [api, empresaId, q]);
-
-  useEffect(() => {
-    loadClientes().catch(() => {});
-  }, [loadClientes]);
 
   const loadCustomerMetrics = useCallback(async () => {
     setMetricsLoading(true);
@@ -424,9 +390,11 @@ export function ClientsPage({
           <ClientsMetricsView />
         ) : (
           <>
-            <ClientsTableView loading={loading} initialLoading={loading && !clientsLoaded && items.length === 0} loadError={clientsLoadError} canManageClients={canManageClients} items={pagedItems} q={q} onEdit={openEdit} onExport={exportClientesExcel} onSearchChange={setQ} />
+            {warning ? <p role="status" className="orders-message">{warning}</p> : null}
+            {clientsLoadError ? <p role="alert">{clientsLoadError} <button type="button" onClick={loadClientes}>Reintentar</button></p> : null}
+            <ClientsTableView loading={loading} initialLoading={loading && !clientsLoaded && items.length === 0} loadError={clientsLoadError} canManageClients={canManageClients} items={pagedItems} q={q} onEdit={openEdit} onExport={exportClientesExcel} onSearchChange={setQ} onSearchSubmit={commit} />
             <ClientsPager
-              total={items.length}
+              total={total ?? visibleTo}
               visibleFrom={visibleFrom}
               visibleTo={visibleTo}
               page={page}

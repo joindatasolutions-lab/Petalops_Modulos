@@ -211,7 +211,7 @@ export function UsersManagementPage(props) {
             ) : null}
 
             {users.tenantSection === "perfil" ? (
-              <CompanyProfilePanel empresaID={users.empresaID} empresaSeleccionadaNombre={users.empresaSeleccionadaNombre} empresas={users.empresas} setEmpresaID={users.setEmpresaID} loading={users.companyProfileLoading} profileForm={users.companyProfileForm} setProfileForm={users.setCompanyProfileForm} profileSaving={users.companyProfileSaving} onSaveProfile={users.saveCompanyProfile} />
+              <CompanyProfilePanel empresaID={users.empresaID} empresaSeleccionadaNombre={users.empresaSeleccionadaNombre} empresas={users.empresas} setEmpresaID={users.setEmpresaID} loading={users.companyProfileLoading} profileForm={users.companyProfileForm} setProfileForm={users.setCompanyProfileForm} profileSaving={users.companyProfileSaving} onSaveProfile={users.saveCompanyProfile} statusSaving={users.companyStatusSaving} onChangeStatus={users.changeCompanyStatus} />
             ) : null}
             {users.tenantSection === "tema" ? (
               <CompanyThemePanel empresaID={users.empresaID} empresaSeleccionadaNombre={users.empresaSeleccionadaNombre} empresas={users.empresas} setEmpresaID={users.setEmpresaID} loading={users.companyProfileLoading} themeForm={users.companyThemeForm} setThemeForm={users.setCompanyThemeForm} themeSaving={users.companyThemeSaving} onSaveTheme={users.saveCompanyTheme} />
@@ -220,7 +220,7 @@ export function UsersManagementPage(props) {
               <CompanyModulesPanel empresaID={users.empresaID} empresaSeleccionadaNombre={users.empresaSeleccionadaNombre} empresas={users.empresas} setEmpresaID={users.setEmpresaID} modulesLoading={users.modulesLoading} moduleItems={users.moduleItems} onToggleModule={users.toggleModule} showAdvancedModules={users.showAdvancedModules} setShowAdvancedModules={users.setShowAdvancedModules} newModulo={users.newModulo} setNewModulo={users.setNewModulo} onAddModulo={users.addModulo} modulesSaving={users.modulesSaving} onSaveModules={users.saveModules} onEditCompany={() => users.startEditTenant()} />
             ) : null}
             {users.tenantSection === "resumen" ? (
-              <CompanyModulesSummaryTable loading={users.empresasModulesLoading} items={users.empresasModuloResumen} onEditCompany={users.startEditTenant} />
+              <CompanyModulesSummaryTable loading={users.empresasModulesLoading} items={users.empresasModuloResumen} onEditCompany={users.startEditTenant} statusSaving={users.companyStatusSaving} onChangeStatus={users.changeCompanyStatus} />
             ) : null}
           </section>
         ) : isAccionesPanel ? (
