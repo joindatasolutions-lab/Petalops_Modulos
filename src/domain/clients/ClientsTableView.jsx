@@ -7,14 +7,14 @@ export function ClientsTableView({ canManageClients, items, q, onEdit, onExport,
       <section className="clients-table-toolbar" aria-label="Busqueda de clientes">
         <div className="clients-table-toolbar-copy">
           <span className="clients-table-toolbar-label">Detalle de clientes</span>
-          <strong>Busca al cliente sin salir de la tabla</strong>
+          <strong>Directorio de clientes</strong>
         </div>
         <div className="clients-table-toolbar-actions">
-          <div className="orders-filter-control clients-search-control">
+          <div className="clients-search-control">
             <Search size={17} strokeWidth={2} aria-hidden="true" />
             <input
               type="text"
-              placeholder="Buscar clientes"
+              placeholder="Buscar por nombre, documento o teléfono"
               aria-label="Buscar clientes"
               maxLength={64}
               onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); onSearchSubmit?.(); } }}
@@ -24,32 +24,31 @@ export function ClientsTableView({ canManageClients, items, q, onEdit, onExport,
           </div>
           <button type="button" className="btn-outline clients-download-btn" onClick={onExport} disabled={items.length === 0}>
             <Download size={17} strokeWidth={2} aria-hidden="true" />
-            <span>Exportar pagina a Excel</span>
+            <span>Exportar página a Excel</span>
           </button>
         </div>
       </section>
-      <section className="orders-table-wrap clients-table-wrap">
+      <section className="orders-table-wrap clients-table-wrap" tabIndex={0} aria-label="Listado de clientes">
         <table className="orders-table users-table clients-table" aria-busy={loading}>
           <caption className="clients-table-status">
-            <span role="status" aria-live="polite">{loading ? "Cargando clientes..." : ""}</span>
+            <span role="status" aria-live="polite">{loading ? "Cargando clientes..." : `${items.length} clientes en esta página`}</span>
           </caption>
           <thead>
             <tr>
-              <th>ID</th><th>Tipo Doc</th><th>Documento</th><th>Nombre</th><th>Telefono</th>
-              <th>Email</th><th>Compras</th><th>Total comprado</th><th>Ultima compra</th><th>Cumpleanos</th><th>Aniversario</th><th>Estado</th><th>Acciones</th>
+              <th>Nombre</th><th>Documento</th><th>Contacto</th><th>Compras</th><th>Total comprado</th><th>Última compra</th><th>Fechas especiales</th><th>Estado</th><th>Acciones</th>
             </tr>
           </thead>
           <tbody>
             {initialLoading && items.length === 0 ? Array.from({ length: 5 }, (_, row) => (
               <tr key={row} className="clients-skeleton-row" aria-hidden="true">
-                {Array.from({ length: 13 }, (_, column) => (
+                {Array.from({ length: 9 }, (_, column) => (
                   <td key={column}><span className="clients-skeleton-bar" /></td>
                 ))}
               </tr>
             )) : items.length === 0 && !loading && loadError ? (
-              <tr><td colSpan={13}>No fue posible cargar clientes. Intenta actualizar.</td></tr>
+              <tr><td className="clients-empty" colSpan={9}>No fue posible cargar clientes. Intenta actualizar.</td></tr>
             ) : items.length === 0 && !loading ? (
-              <tr><td colSpan={13}>No hay resultados para esta consulta.</td></tr>
+              <tr><td className="clients-empty" colSpan={9}>{q ? "No hay resultados para esta consulta. Prueba con otro nombre o documento." : "No hay clientes registrados."}</td></tr>
             ) : items.map(item => <ClientRow key={item.clienteID} item={item} canManageClients={canManageClients} onEdit={onEdit} />)}
           </tbody>
         </table>
@@ -61,17 +60,13 @@ function ClientRow({ canManageClients, item, onEdit }) {
   const metrics = item.metrics || {};
   return (
     <tr>
-      <td data-label="ID">{item.clienteID}</td>
-      <td data-label="Tipo Doc">{item.tipoIdent || "-"}</td>
-      <td data-label="Documento">{item.identificacion || "-"}</td>
-      <td data-label="Nombre">{item.nombreCompleto || "-"}</td>
-      <td data-label="Telefono">{item.telefono || "-"}</td>
-      <td data-label="Email">{item.email || "-"}</td>
-      <td data-label="Compras">{metrics.purchase_count ?? metrics.purchaseCount ?? "-"}</td>
-      <td data-label="Total comprado">{metrics.total_spent != null ? `$${formatearCOP(metrics.total_spent)}` : "-"}</td>
+      <td data-label="Nombre"><div className="clients-cell-stack"><strong>{item.nombreCompleto || "Sin nombre"}</strong></div></td>
+      <td data-label="Documento"><div className="clients-cell-stack"><span>{item.identificacion || "—"}</span><small>{item.tipoIdent || "Sin tipo de documento"}</small></div></td>
+      <td data-label="Contacto"><div className="clients-cell-stack clients-contact"><span>{item.telefono || "Sin teléfono"}</span><small>{item.email || "Sin correo"}</small></div></td>
+      <td data-label="Compras" className="clients-number">{metrics.purchase_count ?? metrics.purchaseCount ?? "—"}</td>
+      <td data-label="Total comprado" className="clients-number">{metrics.total_spent != null ? `$${formatearCOP(metrics.total_spent)}` : "—"}</td>
       <td data-label="Ultima compra">{metrics.last_purchase_at || metrics.lastPurchaseAt || "-"}</td>
-      <td data-label="Cumpleanos">{item.fechaCumpleanos || "-"}</td>
-      <td data-label="Aniversario">{item.fechaAniversario || "-"}</td>
+      <td data-label="Fechas especiales"><div className="clients-cell-stack"><span>Cumpleaños: {item.fechaCumpleanos || "—"}</span><small>Aniversario: {item.fechaAniversario || "—"}</small></div></td>
       <td data-label="Estado"><span className={`order-badge ${item.activo ? "is-entregado" : "is-cancelado"}`}>{item.activo ? "Activo" : "Inactivo"}</span></td>
       <td data-label="Acciones">
         <button type="button" className="btn-outline" onClick={() => onEdit(item)} disabled={!canManageClients} title={canManageClients ? "Editar cliente" : "Solo administradores pueden editar clientes"}>Editar</button>
